@@ -69,13 +69,17 @@ class BalanceStackGame {
   private readonly PLATFORM_WIDTH = 400;
   private readonly PLATFORM_HEIGHT = 50;
   private readonly BLOCK_HEIGHT = 20;
-  private readonly STABILIZATION_TIME = 3000;
+  private readonly STABILIZATION_TIME = 1000;
   private readonly GRACE_PERIOD = 1500;
   private readonly MAX_TILT_ANGLE = Math.PI / 9;
   private readonly MAX_OFFSET_FROM_CENTER = 250;
   private readonly GRAVITY = 1;
   private readonly FRICTION = 0.8;
-  private readonly RESTITUTION = 0.1;
+  private readonly RESTITUTION = 0.05;
+  private readonly LINEAR_DAMPING = 0.15;
+  private readonly ANGULAR_DAMPING = 0.15;
+  private readonly SLEEP_VELOCITY_THRESHOLD = 0.05;
+  private readonly SLEEP_ANGULAR_VELOCITY_THRESHOLD = 0.02;
 
   constructor() {
     this.canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -161,6 +165,7 @@ class BalanceStackGame {
           lineWidth: 3
         },
         friction: this.FRICTION,
+        frictionStatic: 1.0,
         restitution: this.RESTITUTION
       }
     );
@@ -198,9 +203,11 @@ class BalanceStackGame {
         lineWidth: 2
       },
       friction: this.FRICTION,
-      frictionAir: 0.02,
+      frictionStatic: 1.0,
+      frictionAir: this.LINEAR_DAMPING,
       restitution: this.RESTITUTION,
-      density: 0.001
+      density: 0.002,
+      sleepThreshold: 60
     });
 
     this.state.blocks.push(block);
@@ -294,13 +301,14 @@ class BalanceStackGame {
   }
 
   private areBlocksStable(): boolean {
-    const velocityThreshold = 0.05;
-    const angularVelocityThreshold = 0.05;
-
     for (const block of this.state.blocks) {
-      if (Math.abs(block.velocity.x) > velocityThreshold ||
-          Math.abs(block.velocity.y) > velocityThreshold ||
-          Math.abs(block.angularVelocity) > angularVelocityThreshold) {
+      const linearSpeed = Math.sqrt(
+        block.velocity.x * block.velocity.x + 
+        block.velocity.y * block.velocity.y
+      );
+
+      if (linearSpeed > this.SLEEP_VELOCITY_THRESHOLD ||
+          Math.abs(block.angularVelocity) > this.SLEEP_ANGULAR_VELOCITY_THRESHOLD) {
         return false;
       }
     }
