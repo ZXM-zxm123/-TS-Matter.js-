@@ -51,6 +51,7 @@ interface GameState {
   platform: Matter.Body | null;
   stabilizationStartTime: number | null;
   lastBlockHeight: number;
+  lastBlockPlaceTime: number | null;
 }
 
 class BalanceStackGame {
@@ -69,7 +70,9 @@ class BalanceStackGame {
   private readonly PLATFORM_HEIGHT = 50;
   private readonly BLOCK_HEIGHT = 20;
   private readonly STABILIZATION_TIME = 3000;
-  private readonly MAX_TILT_ANGLE = Math.PI / 6;
+  private readonly GRACE_PERIOD = 1500;
+  private readonly MAX_TILT_ANGLE = Math.PI / 9;
+  private readonly MAX_OFFSET_FROM_CENTER = 250;
   private readonly GRAVITY = 1;
   private readonly FRICTION = 0.8;
   private readonly RESTITUTION = 0.1;
@@ -88,7 +91,8 @@ class BalanceStackGame {
       blocks: [],
       platform: null,
       stabilizationStartTime: null,
-      lastBlockHeight: 0
+      lastBlockHeight: 0,
+      lastBlockPlaceTime: null
     };
 
     this.engine = Engine.create({
@@ -203,6 +207,7 @@ class BalanceStackGame {
     World.add(this.world, block);
     this.state.isStabilizing = true;
     this.state.stabilizationStartTime = null;
+    this.state.lastBlockPlaceTime = Date.now();
   }
 
   private randomInt(min: number, max: number): number {
@@ -212,13 +217,18 @@ class BalanceStackGame {
   private checkGameState(): void {
     if (this.state.isGameOver) return;
 
+    const isInGracePeriod = this.state.lastBlockPlaceTime !== null && 
+                           Date.now() - this.state.lastBlockPlaceTime < this.GRACE_PERIOD;
+
     for (const block of this.state.blocks) {
       if (this.isBlockFallen(block)) {
         this.gameOver();
         return;
       }
+    }
 
-      if (this.isBlockOverTilted(block)) {
+    if (!isInGracePeriod) {
+      if (this.shouldGameOver()) {
         this.gameOver();
         return;
       }
@@ -252,9 +262,40 @@ class BalanceStackGame {
     return angle;
   }
 
+  private shouldGameOver(): boolean {
+    if (this.state.blocks.length === 0) return false;
+
+    const platformCenterX = this.CANVAS_WIDTH / 2;
+    let totalAngle = 0;
+    let overTiltedCount = 0;
+    let maxOffset = 0;
+
+    for (const block of this.state.blocks) {
+      const normalizedAngle = this.normalizeAngle(block.angle);
+      totalAngle += normalizedAngle;
+
+      if (Math.abs(normalizedAngle) > this.MAX_TILT_ANGLE) {
+        overTiltedCount++;
+      }
+
+      const offset = Math.abs(block.position.x - platformCenterX);
+      if (offset > maxOffset) {
+        maxOffset = offset;
+      }
+    }
+
+    const avgAngle = totalAngle / this.state.blocks.length;
+
+    const allBlocksOverTilted = overTiltedCount === this.state.blocks.length;
+    const avgAngleExceedsLimit = Math.abs(avgAngle) > this.MAX_TILT_ANGLE * 0.7;
+    const blocksTooFar = maxOffset > this.MAX_OFFSET_FROM_CENTER;
+
+    return allBlocksOverTilted || (avgAngleExceedsLimit && blocksTooFar);
+  }
+
   private areBlocksStable(): boolean {
-    const velocityThreshold = 0.5;
-    const angularVelocityThreshold = 0.02;
+    const velocityThreshold = 0.05;
+    const angularVelocityThreshold = 0.05;
 
     for (const block of this.state.blocks) {
       if (Math.abs(block.velocity.x) > velocityThreshold ||
@@ -354,7 +395,8 @@ class BalanceStackGame {
       blocks: [],
       platform: this.state.platform,
       stabilizationStartTime: null,
-      lastBlockHeight: 0
+      lastBlockHeight: 0,
+      lastBlockPlaceTime: null
     };
 
     const overlay = document.getElementById('game-over-overlay');
